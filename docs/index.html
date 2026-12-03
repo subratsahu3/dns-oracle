@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DNS Oracle — Explainable DGA, Homograph &amp; Tunneling Forensics</title>
+  <style>
+    :root {
+      --bg: #070b14; --panel: #101829; --panel-2: #162138; --border: #253452;
+      --text: #e6edf7; --muted: #8ea2c2; --accent: #38bdf8; --green: #2ec4b6;
+      --amber: #ff9f43; --red: #ff4d6d;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: radial-gradient(circle at top right, #16293d, var(--bg) 55%); color: var(--text); min-height: 100vh; }
+    .wrap { max-width: 1320px; margin: 0 auto; padding: 20px 24px 48px; }
+    nav { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
+    .brand { font-weight: 800; font-size: 1.15rem; display: flex; align-items: center; gap: 10px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); box-shadow: 0 0 12px var(--red); }
+    .nav-links { display: flex; gap: 10px; flex-wrap: wrap; }
+    .nav-link, .btn-ghost { color: var(--text); text-decoration: none; font-size: 0.84rem; font-weight: 600; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); cursor: pointer; }
+    .nav-link:hover, .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+    .btn { background: linear-gradient(135deg, #ff4d6d, #ff9f43); color: #0b0e17; font-weight: 700; border: none; border-radius: 8px; padding: 8px 14px; font-size: 0.85rem; cursor: pointer; }
+    h1 { margin: 0 0 6px; font-size: 1.85rem; }
+    .sub { color: var(--muted); font-size: 0.92rem; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; }
+    @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; box-shadow: 0 10px 28px rgba(0,0,0,0.28); margin-top: 16px; }
+    textarea { width: 100%; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: ui-monospace, Consolas, monospace; font-size: 0.84rem; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-top: 16px; }
+    .kpi-lbl { font-size: 0.75rem; text-transform: uppercase; color: var(--muted); }
+    .kpi-val { font-size: 1.8rem; font-weight: 800; margin-top: 4px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
+    .v-BLOCK { background: rgba(255,77,109,0.16); color: var(--red); border: 1px solid rgba(255,77,109,0.45); }
+    .v-WARN { background: rgba(255,159,67,0.16); color: var(--amber); border: 1px solid rgba(255,159,67,0.45); }
+    .v-ALLOW { background: rgba(46,196,182,0.15); color: var(--green); border: 1px solid rgba(46,196,182,0.45); }
+    .mono { font-family: ui-monospace, Consolas, monospace; font-size: 0.82rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-size: 0.75rem; text-transform: uppercase; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <div class="brand"><span class="dot"></span><span>DNS ORACLE</span></div>
+      <div class="nav-links">
+        <button class="btn-ghost" id="btn-export-hosts" type="button">Export Blocklist Rules</button>
+        <a class="nav-link" href="https://github.com/subratsahu3/dns-oracle" target="_blank" rel="noopener">GitHub Repo</a>
+        <a class="nav-link" href="https://subratsahu3.github.io/" target="_blank" rel="noopener">Author Portal</a>
+      </div>
+    </nav>
+
+    <h1>Explainable DNS Threat &amp; DGA Forensics Console</h1>
+    <div class="sub">Score domain streams in real time for DGA Shannon entropy, Punycode/IDN homographs, brand typosquatting, DNS tunneling payloads, and CNAME cloaking.</div>
+
+    <div class="grid-2">
+      <div class="card" style="margin-top:0;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <strong>Domain Stream (one per line, optional <span class="mono">-> cname</span>)</strong>
+          <button class="btn" id="btn-scan" type="button">Analyze Domains</button>
+        </div>
+        <textarea id="dom-in" rows="8">docs.python.org
+github.com
+x9k4m2p8q7z1w3v5.tk
+g00gle.com
+xn--pple-43d.com
+4f9a8c12e7b31029384756abcdef0123.exfil.example.com
+metrics.shop.example -> trk.omtrdc.net
+paypa1.com</textarea>
+      </div>
+      <div class="card" style="margin-top:0;">
+        <strong>Generated AdGuard / Hosts Sinkhole Rules</strong>
+        <div class="sub" style="margin:4px 0 8px;">Auto-compiled from domains scoring BLOCK (&ge; 60) or WARN (&ge; 28).</div>
+        <textarea id="rules-out" rows="8" readonly></textarea>
+      </div>
+    </div>
+
+    <div class="kpis" id="kpi-row"></div>
+
+    <div class="card">
+      <table>
+        <thead><tr><th>Verdict</th><th>Score</th><th>Entropy</th><th>Domain</th><th>Explainable Forensics</th></tr></thead>
+        <tbody id="res-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const BRANDS = ['google.com', 'github.com', 'microsoft.com', 'apple.com', 'amazon.com', 'paypal.com', 'cloudflare.com', 'openai.com'];
+    const TRACKERS = ['telemetry', 'metrics', 'pixel', 'beacon', 'adservice', 'doubleclick', 'omtrdc', 'criteo'];
+    const BAD_TLDS = new Set(['tk', 'ml', 'ga', 'cf', 'gq', 'top', 'xyz', 'click', 'zip', 'mov']);
+    const HEX_B64 = /^[a-f0-9]{16,}$|^[A-Za-z0-9+/=_-]{24,}$/;
+
+    function entropy(s) {
+      if (!s) return 0;
+      const counts = new Map();
+      for (const ch of s) counts.set(ch, (counts.get(ch) || 0) + 1);
+      let ent = 0;
+      for (const c of counts.values()) { const p = c / s.length; ent -= p * Math.log2(p); }
+      return ent;
+    }
+
+    function levenshtein(a, b) {
+      if (a.length < b.length) [a, b] = [b, a];
+      if (!b.length) return a.length;
+      let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+      for (let i = 1; i <= a.length; i++) {
+        const curr = [i];
+        for (let j = 1; j <= b.length; j++) {
+          const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+          curr.push(Math.min(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost));
+        }
+        prev = curr;
+      }
+      return prev[b.length];
+    }
+
+    function scoreLine(line) {
+      const parts = line.split('->').map(s => s.trim()).filter(Boolean);
+      const domain = (parts[0] || '').replace(/\.$/, '').toLowerCase();
+      const cnames = parts.slice(1).map(s => s.toLowerCase());
+      const labels = domain.split('.').filter(Boolean);
+      const tld = labels[labels.length - 1] || '';
+      const reg = labels.length >= 2 ? labels.slice(-2).join('.') : domain;
+      const sld = labels.length >= 2 ? labels[labels.length - 2] : (labels[0] || '');
+      const sub = labels.length > 2 ? labels.slice(0, -2).join('.') : '';
+
+      const ent = entropy(sld);
+      const digits = (sld.match(/\d/g) || []).length;
+      const alnumLen = (sld.match(/[a-z0-9]/g) || []).length;
+      const digitRatio = alnumLen ? digits / alnumLen : 0;
+
+      let score = 0;
+      const reasons = [];
+
+      if (sld.length >= 10 && ent >= 3.6) {
+        score += Math.min(35, (ent - 3.2) * 32);
+        reasons.push(`High SLD entropy (${ent.toFixed(2)} bits/char on '${sld}') — DGA-like`);
+      }
+      if (digitRatio >= 0.35 && sld.length >= 6) {
+        score += 20;
+        reasons.push(`High digit density (${Math.round(digitRatio * 100)}%) in domain label`);
+      }
+      const letters = sld.match(/[a-z]/g) || [];
+      if (letters.length >= 8) {
+        const vowels = letters.filter(c => 'aeiou'.includes(c)).length;
+        if (vowels / letters.length < 0.15) {
+          score += 22;
+          reasons.push(`Abnormal vowel scarcity (${Math.round((vowels / letters.length) * 100)}% vowels) — DGA signal`);
+        }
+      }
+      if (domain.includes('xn--') || /[^\x00-\x7F]/.test(domain)) {
+        score += 32;
+        reasons.push('Internationalized/Punycode label — homograph spoof risk');
+      }
+      if (!BRANDS.includes(reg)) {
+        for (const b of BRANDS) {
+          const d = levenshtein(reg, b);
+          if (d >= 1 && d <= 2) {
+            score += 38;
+            reasons.push(`Possible typosquatting of '${b}' (edit distance = ${d})`);
+            break;
+          }
+        }
+      }
+      if (sub && (sub.length >= 28 || labels.slice(0, -2).some(l => HEX_B64.test(l)))) {
+        score += 34;
+        reasons.push(`Encoded/long subdomain payload — possible DNS tunneling`);
+      }
+      const joined = [domain, ...cnames].join(' ');
+      const hits = TRACKERS.filter(t => joined.includes(t));
+      if (hits.length) {
+        score += 22;
+        reasons.push(`Tracker/telemetry hint (${hits.join(', ')})`);
+      }
+      if (cnames.length) {
+        const lastC = cnames[cnames.length - 1].replace(/\.$/, '');
+        const cReg = lastC.split('.').slice(-2).join('.');
+        if (cReg !== reg) {
+          score += 15;
+          reasons.push(`Cross-domain CNAME cloaking -> ${lastC}`);
+        }
+      }
+      if (BAD_TLDS.has(tld) && score > 0) {
+        score += 10;
+        reasons.push(`Elevated-abuse TLD '.${tld}'`);
+      }
+
+      const finalScore = Number(Math.min(100, score).toFixed(1));
+      const verdict = finalScore >= 60 ? 'BLOCK' : finalScore >= 28 ? 'WARN' : 'ALLOW';
+      if (!reasons.length) reasons.push('Low entropy, clean ASCII labels, no tunneling or lookalike signals');
+      return { domain, risk_score: finalScore, verdict, entropy: ent, reasons };
+    }
+
+    function runScan() {
+      const lines = document.getElementById('dom-in').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      const results = lines.map(scoreLine).sort((a, b) => b.risk_score - a.risk_score);
+
+      const blocked = results.filter(r => r.verdict === 'BLOCK').length;
+      const warned = results.filter(r => r.verdict === 'WARN').length;
+      const allowed = results.filter(r => r.verdict === 'ALLOW').length;
+
+      document.getElementById('kpi-row').innerHTML = [
+        ['Domains Scored', results.length, 'var(--accent)'],
+        ['BLOCK (>=60)', blocked, 'var(--red)'],
+        ['WARN (>=28)', warned, 'var(--amber)'],
+        ['ALLOW (<28)', allowed, 'var(--green)']
+      ].map(([l, v, c]) => `<div class="card" style="margin-top:0;"><div class="kpi-lbl">${l}</div><div class="kpi-val" style="color:${c}">${v}</div></div>`).join('');
+
+      document.getElementById('res-body').innerHTML = results.map(r => `
+        <tr>
+          <td><span class="badge v-${r.verdict}">${r.verdict}</span></td>
+          <td><strong>${r.risk_score.toFixed(1)}</strong></td>
+          <td class="mono">${r.entropy.toFixed(2)}</td>
+          <td class="mono">${r.domain}</td>
+          <td>${r.reasons.map(x => `<div>• ${x}</div>`).join('')}</td>
+        </tr>
+      `).join('');
+
+      const rules = ['# Generated by DNS Oracle'];
+      for (const r of results) {
+        if (r.verdict !== 'ALLOW') {
+          rules.push(`0.0.0.0 ${r.domain}  # ${r.verdict} (${r.risk_score}) ${r.reasons[0]}`);
+        }
+      }
+      document.getElementById('rules-out').value = rules.join('\n') + '\n';
+    }
+
+    document.getElementById('btn-scan').addEventListener('click', runScan);
+    document.getElementById('dom-in').addEventListener('input', runScan);
+    document.getElementById('btn-export-hosts').addEventListener('click', () => {
+      const blob = new Blob([document.getElementById('rules-out').value], { type: 'text/plain' });
+      const u = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = u; a.download = 'dns-oracle-hosts.txt'; a.click();
+      URL.revokeObjectURL(u);
+    });
+    runScan();
+  </script>
+</body>
+</html>
